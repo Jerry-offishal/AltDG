@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Envoyer un message</title>
+  <link rel="stylesheet" href="compose.css">
+</head>
+<body>
+  <div id="card" class="card">
+    <header class="head">
+      <span class="title">Nouveau message</span>
+      <span id="modeBadge" class="mode">Toute la session</span>
+      <button id="closeBtn" class="close" title="Fermer (Échap)" aria-label="Fermer">×</button>
+    </header>
+
+    <label class="to">
+      <span>À</span>
+      <select id="to" aria-label="Destinataire"></select>
+    </label>
+
+    <textarea id="text" maxlength="500" placeholder="Votre message…" aria-label="Message"></textarea>
+
+    <footer class="foot">
+      <span id="status" class="status" aria-live="polite"></span>
+      <span id="counter" class="counter">0/500</span>
+      <button id="sendBtn" class="send" disabled>Envoyer</button>
+    </footer>
+    <p class="keys"><kbd>Entrée</kbd> envoyer · <kbd>Maj+Entrée</kbd> nouvelle ligne · <kbd>Échap</kbd> fermer</p>
+  </div>
+  <script src="compose.js"></script>
+</body>
+</html>

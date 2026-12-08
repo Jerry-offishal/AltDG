@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'">
-  <title>AltDG</title>
+  <title>JUDA</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
     <header class="brand">
       <img src="../../assets/icon.png" alt="" width="40" height="40">
       <div>
-        <h1>AltDG</h1>
+        <h1>JUDA</h1>
         <p>Alerte superviseur</p>
       </div>
     </header>
@@ -89,6 +89,15 @@
         <span>Raccourci global <kbd id="shortcutLabel">Ctrl+Alt+A</kbd></span>
         <label class="toggle"><input id="soundToggle" type="checkbox" checked> Son</label>
       </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-title">
+        Messages
+        <button id="composeBtn" class="btn small secondary title-action">Écrire un message <kbd id="messageShortcutLabel">Ctrl+Alt+M</kbd></button>
+      </div>
+      <ul id="messages" class="messages"></ul>
+      <p id="noMessages" class="empty">Aucun message. Rien n'est conservé : les messages disparaissent quand vous quittez la session.</p>
     </section>
 
     <section class="panel">

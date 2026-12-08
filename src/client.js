@@ -1,12 +1,14 @@
 'use strict';
 // Client de session : se connecte au serveur de l'admin, se reconnecte en cas de coupure.
-// Événements : status, welcome, members, alert, alert-ack, alert-rejected, ended(reason)
+// Événements : status, welcome, members, alert, alert-ack, alert-rejected,
+//              message, message-ack, message-error, ended(reason)
 
 const WebSocket = require('ws');
 const EventEmitter = require('events');
 
 const MAX_RETRIES = 15;
 const RETRY_DELAY_MS = 2000;
+const CLIENT_FEATURES = ['message'];
 
 function humanize(err) {
   const code = err && err.code;
@@ -23,6 +25,7 @@ class SessionClient extends EventEmitter {
     this.ws = null;
     this.opts = null;
     this.memberId = null;
+    this.serverFeatures = [];
     this.connected = false;
     this.closedByUser = false;
     this.ended = false;
@@ -55,7 +58,7 @@ class SessionClient extends EventEmitter {
     };
 
     ws.on('open', () => {
-      ws.send(JSON.stringify({ type: 'join', name, code, adminToken, resumeId: this.memberId }));
+      ws.send(JSON.stringify({ type: 'join', name, code, adminToken, resumeId: this.memberId, features: CLIENT_FEATURES }));
     });
 
     ws.on('message', (raw) => {
@@ -66,6 +69,7 @@ class SessionClient extends EventEmitter {
           this.connected = true;
           this.retries = 0;
           this.memberId = msg.you.id;
+          this.serverFeatures = Array.isArray(msg.features) ? msg.features : [];
           this.emit('status', 'connected');
           this.emit('welcome', msg);
           this.emit('members', msg.members);
@@ -85,6 +89,11 @@ class SessionClient extends EventEmitter {
           break;
         case 'alert-rejected':
           this.emit('alert-rejected', msg);
+          break;
+        case 'message':
+        case 'message-ack':
+        case 'message-error':
+          this.emit(msg.type, msg);
           break;
         case 'ended':
           endedReason = msg.reason;
@@ -123,6 +132,17 @@ class SessionClient extends EventEmitter {
   sendAlert(note) {
     if (!this.connected || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify({ type: 'alert', note: String(note || '').slice(0, 80) }));
+    return true;
+  }
+
+  get canMessage() {
+    return this.serverFeatures.includes('message');
+  }
+
+  // to : identifiant du destinataire, ou null pour toute la session. ref : renvoyé dans l'accusé.
+  sendMessage({ to, text, ref }) {
+    if (!this.connected || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ type: 'message', to: to || null, text: String(text || '').slice(0, 2000), ref }));
     return true;
   }
 

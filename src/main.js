@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, globalShortcut, screen } = require('electron');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { SessionServer, DEFAULT_PORT } = require('./server');
 const { SessionClient } = require('./client');
 const { Announcer, Browser, localAddresses } = require('./discovery');
@@ -9,6 +10,11 @@ const { Updater } = require('./updater');
 
 const SHORTCUT = 'CommandOrControl+Alt+A';
 const SHORTCUT_LABEL = 'Ctrl+Alt+A';
+const MESSAGE_SHORTCUT = 'CommandOrControl+Alt+M';
+const MESSAGE_SHORTCUT_LABEL = 'Ctrl+Alt+M';
+const MESSAGE_TIMEOUT_MS = 5000;
+const TOAST_WIDTH = 380;
+const NO_MESSAGING = "La messagerie n'est pas disponible : l'administrateur de la session doit mettre JUDA à jour.";
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const PRELOAD = path.join(__dirname, 'preload.js');
 const ALERT_DISPLAY_MS = 10000;
@@ -16,7 +22,11 @@ const ALERT_DISPLAY_MS = 10000;
 const ALLOW_MULTIPLE = process.argv.includes('--allow-multiple');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-app.setAppUserModelId('com.altdg.app');
+if (process.platform === 'win32') app.setAppUserModelId('com.altdg.app'); // n'existe que sous Windows
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transparent-visuals'); // bandeaux à coins arrondis
+// Dossier des réglages : on garde celui d'origine (« AltDG ») même si le nom affiché change,
+// sinon chaque utilisateur perdrait son nom et ses préférences à la mise à jour.
+app.setPath('userData', path.join(app.getPath('appData'), 'AltDG'));
 if (ALLOW_MULTIPLE) {
   // Plusieurs instances sur un même poste (tests) : un profil séparé par instance.
   app.setPath('userData', path.join(app.getPath('userData'), 'instance-' + process.pid));
@@ -30,6 +40,13 @@ let server = null;
 let announcer = null;
 let client = null;
 let current = null; // { name, isAdmin }
+let members = []; // membres connectés (pour la fenêtre d'envoi)
+let composeWindow = null;
+let composeTarget = null;
+let toastWindow = null;
+let toastReady = false;
+let toastQueue = [];
+const pendingMessages = new Map(); // ref -> { resolve, timer }
 let quitting = false;
 let cleanedUp = false;
 let trayHintShown = false;
@@ -63,7 +80,7 @@ function createMainWindow() {
     height: 760,
     minWidth: 400,
     minHeight: 620,
-    title: 'AltDG',
+    title: 'JUDA',
     icon: ICON_PATH,
     backgroundColor: '#0e1014',
     autoHideMenuBar: true,
@@ -81,7 +98,7 @@ function createMainWindow() {
       if (!trayHintShown && tray && process.platform === 'win32') {
         trayHintShown = true;
         tray.displayBalloon({
-          title: 'AltDG reste actif',
+          title: 'JUDA reste actif',
           content: 'Vous recevrez toujours les alertes. Clic droit sur l’icône pour quitter.',
           iconType: 'info',
         });
@@ -151,6 +168,161 @@ function closeOverlay() {
   alertWindow = null;
 }
 
+// ---------------------------------------------------------------- messagerie
+
+// backgroundThrottling désactivé : ces fenêtres doivent réagir même quand elles sont encore cachées.
+const secureWebPreferences = () => ({
+  preload: PRELOAD,
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  backgroundThrottling: false,
+});
+
+function composeState() {
+  return {
+    me: client?.memberId || null,
+    members: members.filter((m) => m.id !== client?.memberId),
+    target: composeTarget,
+    canMessage: !!client?.canMessage,
+    shortcut: MESSAGE_SHORTCUT_LABEL,
+  };
+}
+
+function openCompose(toId = null) {
+  if (!client || !client.connected) return;
+  composeTarget = typeof toId === 'string' ? toId : null;
+
+  if (composeWindow && !composeWindow.isDestroyed()) {
+    composeWindow.webContents.send('compose:state', composeState());
+    composeWindow.show();
+    composeWindow.focus();
+    return;
+  }
+
+  const width = 460;
+  const height = 320;
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  composeWindow = new BrowserWindow({
+    width,
+    height,
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + workArea.height * 0.2),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    title: 'Envoyer un message',
+    webPreferences: secureWebPreferences(),
+  });
+  composeWindow.on('closed', () => { composeWindow = null; });
+  composeWindow.loadFile(path.join(__dirname, 'renderer', 'compose.html'));
+  composeWindow.webContents.once('did-finish-load', () => {
+    if (!composeWindow || composeWindow.isDestroyed()) return;
+    composeWindow.show();
+    composeWindow.focus();
+  });
+}
+
+function toggleCompose() {
+  if (composeWindow && !composeWindow.isDestroyed() && composeWindow.isFocused()) closeCompose();
+  else openCompose(null);
+}
+
+function closeCompose() {
+  if (composeWindow && !composeWindow.isDestroyed()) composeWindow.close();
+  composeWindow = null;
+}
+
+function showMessageToast(message) {
+  const payload = { ...message, sound: prefs.sound };
+  if (toastWindow && !toastWindow.isDestroyed()) {
+    if (toastReady) toastWindow.webContents.send('toast:add', payload);
+    else toastQueue.push(payload);
+    return;
+  }
+  toastReady = false;
+  toastQueue = [payload];
+  toastWindow = new BrowserWindow({
+    width: TOAST_WIDTH,
+    height: 10,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: false,
+    show: false,
+    webPreferences: secureWebPreferences(),
+  });
+  toastWindow.setAlwaysOnTop(true, 'screen-saver');
+  toastWindow.on('closed', () => { toastWindow = null; toastReady = false; });
+  toastWindow.loadFile(path.join(__dirname, 'renderer', 'toast.html'));
+  toastWindow.webContents.once('did-finish-load', () => {
+    if (!toastWindow) return;
+    toastReady = true;
+    for (const m of toastQueue) toastWindow.webContents.send('toast:add', m);
+    toastQueue = [];
+  });
+}
+
+// La fenêtre des notifications prend la hauteur de son contenu, en bas à droite de l'écran.
+function resizeToast(height) {
+  if (!toastWindow || toastWindow.isDestroyed()) return;
+  const h = Math.max(0, Math.min(Math.round(Number(height) || 0), 900));
+  if (!h) { toastWindow.hide(); return; }
+  const { workArea } = screen.getPrimaryDisplay();
+  toastWindow.setBounds({
+    x: Math.round(workArea.x + workArea.width - TOAST_WIDTH - 16),
+    y: Math.round(workArea.y + workArea.height - h - 16),
+    width: TOAST_WIDTH,
+    height: h,
+  });
+  if (!toastWindow.isVisible()) toastWindow.showInactive();
+}
+
+function closeToasts() {
+  if (toastWindow && !toastWindow.isDestroyed()) toastWindow.close();
+  toastWindow = null;
+  toastReady = false;
+  toastQueue = [];
+}
+
+function sendMessage({ to, text }) {
+  return new Promise((resolve) => {
+    if (!client || !client.connected) return resolve({ ok: false, error: 'Non connecté à la session.' });
+    if (!client.canMessage) return resolve({ ok: false, error: NO_MESSAGING });
+    const body = String(text ?? '');
+    if (!body.trim()) return resolve({ ok: false, error: 'Le message est vide.' });
+    const ref = crypto.randomUUID();
+    const timer = setTimeout(() => {
+      pendingMessages.delete(ref);
+      resolve({ ok: false, error: 'Pas de réponse de la session. Réessayez.' });
+    }, MESSAGE_TIMEOUT_MS);
+    pendingMessages.set(ref, { resolve, timer });
+    client.sendMessage({ to: typeof to === 'string' && to ? to : null, text: body, ref });
+  });
+}
+
+function settleMessage(ref, result) {
+  const pending = pendingMessages.get(ref);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  pendingMessages.delete(ref);
+  pending.resolve(result);
+}
+
+function clearPendingMessages() {
+  for (const ref of [...pendingMessages.keys()]) settleMessage(ref, { ok: false, error: 'Vous avez quitté la session.' });
+}
+
 // ---------------------------------------------------------------- zone de notification
 
 function createTray() {
@@ -164,10 +336,11 @@ function buildTrayMenu() {
   if (!tray) return;
   const connected = !!(client && client.connected);
   const update = updater.state;
-  tray.setToolTip(current ? `AltDG — ${current.name}` : 'AltDG');
+  tray.setToolTip(current ? `JUDA — ${current.name}` : 'JUDA');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Afficher AltDG', click: showMain },
+    { label: 'Afficher JUDA', click: showMain },
     { label: `Envoyer une alerte superviseur (${SHORTCUT_LABEL})`, enabled: connected, click: () => client?.sendAlert('') },
+    { label: `Écrire un message (${MESSAGE_SHORTCUT_LABEL})`, enabled: connected && !!client?.canMessage, click: () => openCompose(null) },
     { type: 'separator' },
     ...(update.status === 'ready'
       ? [{ label: `Redémarrer pour installer la version ${update.version}`, click: installUpdate }, { type: 'separator' }]
@@ -186,7 +359,23 @@ function startClient(opts) {
   const c = new SessionClient();
   client = c;
   c.on('status', (s) => { if (c === client) { send('session:status', s); buildTrayMenu(); } });
-  c.on('members', (m) => { if (c === client) send('session:members', m); });
+  c.on('members', (m) => {
+    if (c !== client) return;
+    members = m;
+    send('session:members', m);
+    if (composeWindow && !composeWindow.isDestroyed()) composeWindow.webContents.send('compose:members', composeState().members);
+  });
+  c.on('message', (m) => {
+    if (c !== client) return;
+    const mine = m.fromId === c.memberId;
+    send('session:message', { ...m, mine });
+    if (!mine) {
+      showMessageToast(m);
+      if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+    }
+  });
+  c.on('message-ack', (a) => settleMessage(a.ref, { ok: true, delivered: a.delivered, skipped: a.skipped || 0 }));
+  c.on('message-error', (e) => settleMessage(e.ref, { ok: false, error: e.message }));
   c.on('alert', (a) => {
     if (c !== client) return;
     const mine = a.fromId === c.memberId;
@@ -205,22 +394,28 @@ function startClient(opts) {
   return c.connect(opts);
 }
 
+function registerShortcut(accelerator, handler) {
+  try { return globalShortcut.register(accelerator, handler); } catch { return false; }
+}
+
 function afterJoin() {
   globalShortcut.unregisterAll();
-  let shortcutOk = false;
-  try {
-    shortcutOk = globalShortcut.register(SHORTCUT, () => {
-      if (client?.connected) client.sendAlert('');
-    });
-  } catch { shortcutOk = false; }
+  const shortcuts = {
+    alert: registerShortcut(SHORTCUT, () => { if (client?.connected) client.sendAlert(''); }),
+    message: registerShortcut(MESSAGE_SHORTCUT, () => { if (client?.connected && client.canMessage) toggleCompose(); }),
+  };
   buildTrayMenu();
-  return shortcutOk;
+  return shortcuts;
 }
 
 async function teardown() {
   const c = client;
   client = null;
   current = null;
+  members = [];
+  clearPendingMessages();
+  closeCompose();
+  closeToasts();
   if (c) c.close();
   if (announcer) { announcer.stop(); announcer = null; }
   if (server) { const s = server; server = null; await s.stop(); }
@@ -241,6 +436,7 @@ function registerIpc() {
     userName: os.userInfo().username,
     addresses: localAddresses(),
     shortcut: SHORTCUT_LABEL,
+    messageShortcut: MESSAGE_SHORTCUT_LABEL,
     defaultPort: DEFAULT_PORT,
     sessions: browser.list(),
   }));
@@ -257,8 +453,8 @@ function registerIpc() {
       announcer.start();
       const welcome = await startClient({ host: '127.0.0.1', port, name: userName, adminToken: server.adminToken });
       current = { name: server.name, isAdmin: true };
-      const shortcutOk = afterJoin();
-      return { ok: true, isAdmin: true, welcome, port, addresses: localAddresses(), shortcutOk };
+      const shortcuts = afterJoin();
+      return { ok: true, isAdmin: true, welcome, port, addresses: localAddresses(), shortcuts, canMessage: client.canMessage };
     } catch (err) {
       await teardown();
       const msg = err.code === 'EACCES' ? 'Le pare-feu ou les droits empêchent d’ouvrir la session.' : err.message;
@@ -277,8 +473,8 @@ function registerIpc() {
     try {
       const welcome = await startClient({ host, port, name: userName, code: clean(opts.code, 20) });
       current = { name: welcome.session.name, isAdmin: false };
-      const shortcutOk = afterJoin();
-      return { ok: true, isAdmin: false, welcome, host, port, shortcutOk };
+      const shortcuts = afterJoin();
+      return { ok: true, isAdmin: false, welcome, host, port, shortcuts, canMessage: client.canMessage };
     } catch (err) {
       await teardown();
       return { ok: false, error: err.message };
@@ -304,6 +500,14 @@ function registerIpc() {
 
   ipcMain.on('alert:dismiss', closeOverlay);
   ipcMain.on('update:install', installUpdate);
+
+  // messagerie
+  ipcMain.handle('message:send', (_e, opts = {}) => sendMessage(opts));
+  ipcMain.handle('compose:state', () => composeState());
+  ipcMain.on('compose:open', (_e, toId) => openCompose(toId));
+  ipcMain.on('compose:close', closeCompose);
+  ipcMain.on('toast:resize', (_e, height) => resizeToast(height));
+  ipcMain.on('toast:reply', (_e, toId) => openCompose(toId));
 }
 
 // ---------------------------------------------------------------- cycle de vie

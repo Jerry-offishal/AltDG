@@ -57,6 +57,81 @@ const next = (emitter, event, timeout = 2000) => new Promise((resolve, reject) =
   assert.ok((await rejected).retryIn > 0);
   console.log('ok  seconde alerte trop rapide refusée');
 
+  // message à toute la session
+  assert.ok(alice.canMessage);
+  const toAll = Promise.all([next(admin, 'message'), next(bob, 'message'), next(alice, 'message')]);
+  const msgAck = next(alice, 'message-ack');
+  alice.sendMessage({ text: '  Réunion\r\n\n\n\nà 15 h \u0007 ', ref: 'r1' });
+  const received = await toAll;
+  assert.ok(received.every((m) => m.from === 'Alice' && !m.private && m.text === 'Réunion\n\nà 15 h'));
+  const ack1 = await msgAck;
+  assert.strictEqual(ack1.ref, 'r1');
+  assert.strictEqual(ack1.delivered, 2);
+  console.log('ok  message de session reçu par tous (texte nettoyé)');
+
+  // message privé : seul le destinataire (et l'expéditeur) le reçoivent
+  let adminSawPrivate = false;
+  const spy = (m) => { if (m.private) adminSawPrivate = true; };
+  admin.on('message', spy);
+  const privBob = next(bob, 'message');
+  const privEcho = next(alice, 'message');
+  alice.sendMessage({ to: bob.memberId, text: 'Juste pour toi', ref: 'r2' });
+  const pm = await privBob;
+  assert.strictEqual(pm.private, true);
+  assert.strictEqual(pm.to, 'Bob');
+  assert.strictEqual((await privEcho).id, pm.id);
+  await wait(150);
+  assert.strictEqual(adminSawPrivate, false);
+  admin.off('message', spy);
+  console.log('ok  message privé reçu uniquement par Bob');
+
+  // erreurs : message vide, destinataire inconnu
+  const e1 = next(alice, 'message-error');
+  alice.sendMessage({ text: '   ', ref: 'r3' });
+  assert.match((await e1).message, /vide/);
+  const e2 = next(alice, 'message-error');
+  alice.sendMessage({ to: '00000000-0000-0000-0000-000000000000', text: 'Allô', ref: 'r4' });
+  assert.match((await e2).message, /plus connecté/);
+  console.log('ok  message vide / destinataire absent refusés');
+
+  // client d'une ancienne version (sans la fonctionnalité "message")
+  const WebSocket = require('ws');
+  const legacy = new WebSocket(`ws://127.0.0.1:${port}`);
+  const legacyMessages = [];
+  const legacyWelcome = new Promise((resolve) => legacy.on('message', (raw) => {
+    const m = JSON.parse(raw);
+    if (m.type === 'welcome') resolve(m);
+    if (m.type === 'message') legacyMessages.push(m);
+  }));
+  legacy.on('open', () => legacy.send(JSON.stringify({ type: 'join', name: 'Ancien', code: '1234' })));
+  const lw = await legacyWelcome;
+  const legacyId = lw.you.id;
+  await wait(100);
+  const ack3 = next(bob, 'message-ack');
+  bob.sendMessage({ text: 'Tout le monde ?', ref: 'r5' });
+  const a3 = await ack3;
+  assert.strictEqual(a3.skipped, 1);
+  const e3 = next(bob, 'message-error');
+  bob.sendMessage({ to: legacyId, text: 'Tu me reçois ?', ref: 'r6' });
+  assert.match((await e3).message, /ancienne version/);
+  await wait(100);
+  assert.strictEqual(legacyMessages.length, 0);
+  legacy.close();
+  await wait(100);
+  console.log('ok  ancienne version : aucun message envoyé, expéditeur prévenu');
+
+  // anti-spam des messages (8 par 10 s)
+  let accepted = 0;
+  const onAck = () => accepted++;
+  bob.on('message-ack', onAck);
+  const spamError = next(bob, 'message-error');
+  for (let i = 0; i < 9; i++) bob.sendMessage({ text: 'spam ' + i, ref: 's' + i });
+  assert.match((await spamError).message, /Trop de messages/);
+  await wait(100);
+  bob.off('message-ack', onAck);
+  assert.strictEqual(accepted, 7); // + 1 message déjà envoyé juste avant = 8
+  console.log('ok  rafale de messages limitée');
+
   // exclusion
   const bobEnded = next(bob, 'ended');
   server.kick(bob.memberId);

@@ -1,6 +1,7 @@
 'use strict';
 const api = window.altdg;
 const $ = (id) => document.getElementById(id);
+const MAX_MESSAGES = 5; // seuls les 5 derniers messages sont gardés et affichés
 
 const state = {
   info: null,
@@ -9,6 +10,8 @@ const state = {
   isAdmin: false,
   members: [],
   history: [],
+  messages: [],
+  canMessage: false,
   cooldownTimer: null,
 };
 
@@ -125,6 +128,8 @@ function enterSession(result) {
   state.isAdmin = result.isAdmin;
   state.members = welcome.members;
   state.history = [];
+  state.messages = [];
+  state.canMessage = !!result.canMessage;
 
   $('sessionTitle').textContent = welcome.session.name;
   if (result.isAdmin) {
@@ -135,15 +140,23 @@ function enterSession(result) {
   }
   $('roleBadge').classList.toggle('hidden', !result.isAdmin);
   $('leaveBtn').textContent = result.isAdmin ? 'Fermer la session' : 'Quitter la session';
-  $('shortcutLabel').textContent = state.info.shortcut;
-  $('shortcutLabel').classList.toggle('unavailable', !result.shortcutOk);
-  $('shortcutLabel').title = result.shortcutOk ? '' : 'Raccourci déjà utilisé par une autre application';
+  setShortcutLabel($('shortcutLabel'), state.info.shortcut, result.shortcuts?.alert);
+  setShortcutLabel($('messageShortcutLabel'), state.info.messageShortcut, result.shortcuts?.message);
+  $('composeBtn').disabled = !state.canMessage;
+  $('composeBtn').title = state.canMessage ? '' : "Messagerie indisponible : l'administrateur doit mettre JUDA à jour.";
   $('alertNote').value = '';
   setFeedback('');
   setStatus('connected');
   renderMembers();
   renderHistory();
+  renderMessages();
   show('session');
+}
+
+function setShortcutLabel(node, label, ok) {
+  node.textContent = label;
+  node.classList.toggle('unavailable', !ok);
+  node.title = ok ? '' : 'Raccourci déjà utilisé par une autre application';
 }
 
 function setStatus(status) {
@@ -168,6 +181,17 @@ function renderMembers() {
     if (m.id === state.me?.id) name.append(el('span', 'you', ' (vous)'));
     li.append(avatar, name);
     if (m.isAdmin) li.append(el('span', 'tag', 'admin'));
+    if (state.canMessage && m.id !== state.me?.id) {
+      const write = el('button', 'kick write', 'Écrire');
+      if (m.canMessage) {
+        write.title = `Message privé à ${m.name}`;
+        write.addEventListener('click', () => api.openCompose(m.id));
+      } else {
+        write.disabled = true;
+        write.title = `${m.name} utilise une ancienne version de JUDA`;
+      }
+      li.append(write);
+    }
     if (state.isAdmin && !m.isAdmin) {
       const kick = el('button', 'kick', 'Retirer');
       kick.title = `Retirer ${m.name} de la session`;
@@ -193,6 +217,31 @@ function renderHistory() {
     list.append(li);
   }
   $('noHistory').classList.toggle('hidden', state.history.length > 0);
+}
+
+// Messages : gardés uniquement en mémoire, le temps de la session.
+function renderMessages() {
+  const list = $('messages');
+  list.replaceChildren();
+  for (const m of state.messages) {
+    const li = el('li', 'msg' + (m.private ? ' private' : '') + (m.mine ? ' mine' : ''));
+    const head = el('div', 'msg-head');
+    let who;
+    if (m.mine) who = m.private ? `Vous → ${m.to}` : 'Vous → tous';
+    else who = m.private ? `${m.from} → vous` : m.from;
+    head.append(el('span', 'msg-from', who));
+    if (m.private) head.append(el('span', 'msg-kind', 'privé'));
+    head.append(el('span', 'msg-time', formatTime(m.at)));
+    if (!m.mine) {
+      const reply = el('button', 'msg-reply', 'Répondre');
+      reply.title = `Répondre en privé à ${m.from}`;
+      reply.addEventListener('click', () => api.openCompose(m.fromId));
+      head.append(reply);
+    }
+    li.append(head, el('div', 'msg-text', m.text));
+    list.append(li);
+  }
+  $('noMessages').classList.toggle('hidden', state.messages.length > 0);
 }
 
 function setFeedback(text, kind = '') {
@@ -225,6 +274,8 @@ function leaveToHome(message) {
   state.cooldownTimer = null;
   $('alertBtn').classList.remove('cooling');
   state.me = null;
+  state.messages = [];
+  renderMessages();
   show('home');
   showError(message || '');
 }
@@ -260,6 +311,13 @@ api.onAck((a) => {
 });
 
 api.onEnded((reason) => leaveToHome(END_MESSAGES[reason] || ''));
+
+api.onMessage((m) => {
+  state.messages.unshift(m);
+  state.messages.length = Math.min(state.messages.length, MAX_MESSAGES); // les plus anciens sont effacés
+  renderMessages();
+});
+$('composeBtn').addEventListener('click', () => api.openCompose(null));
 
 function renderUpdate(update) {
   const ready = update && update.status === 'ready';

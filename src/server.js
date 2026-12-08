@@ -1,8 +1,11 @@
 'use strict';
 // Serveur de session, hébergé par l'app de l'administrateur.
 // Protocole : messages JSON sur WebSocket.
-//   client -> serveur : join, alert
-//   serveur -> client : welcome, join-error, members, alert, alert-ack, alert-rejected, ended
+//   client -> serveur : join, alert, message
+//   serveur -> client : welcome, join-error, members, alert, alert-ack, alert-rejected,
+//                       message, message-ack, message-error, ended
+// Les messages sont seulement relayés : rien n'est conservé, ni en mémoire ni sur disque.
+// Fonctionnalités annoncées (features) : un client ancien ne reçoit pas de message qu'il ne sait pas afficher.
 
 const { WebSocketServer } = require('ws');
 const crypto = require('crypto');
@@ -12,6 +15,10 @@ const DEFAULT_PORT = 47800;
 const ALERT_COOLDOWN_MS = 5000;
 const HEARTBEAT_MS = 10000;
 const JOIN_TIMEOUT_MS = 5000;
+const MESSAGE_MAX_LENGTH = 500;
+const MESSAGE_BURST = 8; // messages autorisés…
+const MESSAGE_WINDOW_MS = 10000; // …par fenêtre de 10 s
+const SERVER_FEATURES = ['message'];
 
 function safeEqual(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -21,6 +28,16 @@ function safeEqual(a, b) {
 
 function clean(value, max) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+// Texte multiligne : garde les retours à la ligne, retire les caractères de contrôle.
+function cleanText(value, max) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max);
 }
 
 class SessionServer extends EventEmitter {
@@ -61,7 +78,16 @@ class SessionServer extends EventEmitter {
 
   _setup() {
     this.wss.on('connection', (ws, req) => {
-      const meta = { id: null, name: null, isAdmin: false, alive: true, lastAlert: 0, ip: req.socket.remoteAddress };
+      const meta = {
+        id: null,
+        name: null,
+        isAdmin: false,
+        alive: true,
+        lastAlert: 0,
+        messageTimes: [],
+        features: new Set(),
+        ip: req.socket.remoteAddress,
+      };
       ws.meta = meta;
       const joinTimer = setTimeout(() => { if (!meta.id) ws.close(4000, 'join timeout'); }, JOIN_TIMEOUT_MS);
 
@@ -105,9 +131,13 @@ class SessionServer extends EventEmitter {
         meta.name = name;
         meta.isAdmin = isAdmin;
         meta.joinedAt = Date.now();
+        if (Array.isArray(msg.features)) {
+          for (const f of msg.features.slice(0, 20)) if (typeof f === 'string') meta.features.add(f.slice(0, 32));
+        }
         this.members.set(ws, meta);
         this._send(ws, {
           type: 'welcome',
+          features: SERVER_FEATURES,
           session: { id: this.id, name: this.name, locked: !!this.code },
           you: this._public(meta),
           members: this._list(),
@@ -138,9 +168,52 @@ class SessionServer extends EventEmitter {
         this.emit('alert', alert);
         return;
       }
+      case 'message':
+        return this._handleMessage(ws, meta, msg);
       default:
         return;
     }
+  }
+
+  _handleMessage(ws, meta, msg) {
+    if (!meta.id) return;
+    const ref = typeof msg.ref === 'string' ? msg.ref.slice(0, 40) : null;
+    const fail = (message) => this._send(ws, { type: 'message-error', ref, message });
+
+    const now = Date.now();
+    meta.messageTimes = meta.messageTimes.filter((t) => now - t < MESSAGE_WINDOW_MS);
+    if (meta.messageTimes.length >= MESSAGE_BURST) return fail('Trop de messages en peu de temps, patientez quelques secondes.');
+
+    const text = cleanText(msg.text, MESSAGE_MAX_LENGTH);
+    if (!text) return fail('Le message est vide.');
+
+    const base = { type: 'message', id: crypto.randomUUID(), fromId: meta.id, from: meta.name, text, at: now };
+    const canReceive = (m) => m.features.has('message');
+
+    if (msg.to) {
+      const entry = [...this.members].find(([, m]) => m.id === msg.to);
+      if (!entry) return fail("Ce membre n'est plus connecté.");
+      const [targetWs, target] = entry;
+      if (target === meta) return fail('Vous ne pouvez pas vous écrire à vous-même.');
+      if (!canReceive(target)) return fail(`${target.name} utilise une ancienne version de JUDA et ne peut pas recevoir de message.`);
+      meta.messageTimes.push(now);
+      const payload = { ...base, private: true, toId: target.id, to: target.name };
+      this._send(targetWs, payload);
+      this._send(ws, payload);
+      this._send(ws, { type: 'message-ack', ref, id: payload.id, delivered: 1 });
+      return;
+    }
+
+    meta.messageTimes.push(now);
+    const payload = { ...base, private: false };
+    let delivered = 0;
+    let skipped = 0;
+    for (const [other, m] of this.members) {
+      if (!canReceive(m)) { if (other !== ws) skipped++; continue; }
+      this._send(other, payload);
+      if (other !== ws) delivered++;
+    }
+    this._send(ws, { type: 'message-ack', ref, id: payload.id, delivered, skipped });
   }
 
   kick(memberId) {
@@ -177,7 +250,13 @@ class SessionServer extends EventEmitter {
   }
 
   _public(meta) {
-    return { id: meta.id, name: meta.name, isAdmin: meta.isAdmin, joinedAt: meta.joinedAt };
+    return {
+      id: meta.id,
+      name: meta.name,
+      isAdmin: meta.isAdmin,
+      joinedAt: meta.joinedAt,
+      canMessage: meta.features.has('message'),
+    };
   }
 
   _list() {
@@ -196,4 +275,4 @@ class SessionServer extends EventEmitter {
   }
 }
 
-module.exports = { SessionServer, DEFAULT_PORT, ALERT_COOLDOWN_MS };
+module.exports = { SessionServer, DEFAULT_PORT, ALERT_COOLDOWN_MS, MESSAGE_MAX_LENGTH };

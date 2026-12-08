@@ -18,6 +18,14 @@ contextBridge.exposeInMainWorld('altdg', {
   dismissAlert: () => ipcRenderer.send('alert:dismiss'),
   installUpdate: () => ipcRenderer.send('update:install'),
 
+  // messagerie
+  sendMessage: (opts) => ipcRenderer.invoke('message:send', opts),
+  getComposeState: () => ipcRenderer.invoke('compose:state'),
+  openCompose: (toId) => ipcRenderer.send('compose:open', toId || null),
+  closeCompose: () => ipcRenderer.send('compose:close'),
+  resizeToast: (height) => ipcRenderer.send('toast:resize', height),
+  replyTo: (memberId) => ipcRenderer.send('toast:reply', memberId),
+
   onDiscovery: on('discovery:update'),
   onStatus: on('session:status'),
   onMembers: on('session:members'),
@@ -26,4 +34,8 @@ contextBridge.exposeInMainWorld('altdg', {
   onEnded: on('session:ended'),
   onAlertShow: on('alert:show'),
   onUpdate: on('update:state'),
+  onMessage: on('session:message'),
+  onComposeState: on('compose:state'),
+  onComposeMembers: on('compose:members'),
+  onToastAdd: on('toast:add'),
 });

@@ -1,7 +1,7 @@
 {
   "name": "altdg",
-  "productName": "AltDG",
-  "version": "1.1.0",
+  "productName": "JUDA",
+  "version": "1.2.0",
   "description": "Alerte superviseur en réseau local",
   "main": "src/main.js",
   "scripts": {
@@ -10,6 +10,7 @@
     "test": "node scripts/test-session.js",
     "icon": "node scripts/make-icon.js",
     "dist": "electron-builder --win --publish never",
+    "dist:linux": "node scripts/linux.js",
     "release": "node scripts/release.js"
   },
   "keywords": [],
@@ -26,7 +27,7 @@
   },
   "build": {
     "appId": "com.altdg.app",
-    "productName": "AltDG",
+    "productName": "JUDA",
     "files": [
       "src/**",
       "assets/**"
@@ -35,10 +36,17 @@
       "target": "nsis",
       "icon": "assets/icon.png"
     },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png",
+      "category": "Network",
+      "synopsis": "Alerte superviseur et messagerie en réseau local",
+      "artifactName": "JUDA-${version}.${ext}"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "AltDG-Setup-${version}.${ext}"
+      "artifactName": "JUDA-Setup-${version}.${ext}"
     },
     "publish": {
       "provider": "github",
