@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'">
+  <title>AltDG</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <div id="updateBanner" class="update-banner hidden" role="status">
+    <span id="updateText"></span>
+    <button id="updateBtn" class="btn small primary">Redémarrer</button>
+  </div>
+
+  <!-- Accueil -->
+  <main id="home" class="view">
+    <header class="brand">
+      <img src="../../assets/icon.png" alt="" width="40" height="40">
+      <div>
+        <h1>AltDG</h1>
+        <p>Alerte superviseur</p>
+      </div>
+    </header>
+
+    <label class="field">
+      <span>Votre nom</span>
+      <input id="userName" maxlength="32" placeholder="ex : Marie" autocomplete="off">
+    </label>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="join" role="tab">Rejoindre</button>
+      <button class="tab-btn" data-tab="create" role="tab">Créer une session</button>
+    </nav>
+
+    <section id="tab-join" class="tab">
+      <div class="section-title">Sessions sur le réseau <span class="scan" aria-hidden="true"></span></div>
+      <ul id="sessionList" class="session-list"></ul>
+      <p id="noSessions" class="empty">Recherche de sessions sur le réseau local…</p>
+
+      <details class="manual">
+        <summary>Connexion manuelle par adresse IP</summary>
+        <div class="row">
+          <input id="manualHost" placeholder="Adresse IP de l'admin" autocomplete="off">
+          <input id="manualPort" class="port" inputmode="numeric" maxlength="5" aria-label="Port">
+        </div>
+        <input id="manualCode" placeholder="Code d'accès (si requis)" maxlength="20" autocomplete="off">
+        <button id="manualJoin" class="btn secondary">Se connecter</button>
+      </details>
+    </section>
+
+    <section id="tab-create" class="tab hidden">
+      <label class="field">
+        <span>Nom de la session</span>
+        <input id="sessionName" maxlength="40" placeholder="ex : Équipe support" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Code d'accès <em>(facultatif)</em></span>
+        <input id="sessionCode" maxlength="20" placeholder="Vide = session ouverte" autocomplete="off">
+      </label>
+      <button id="createBtn" class="btn primary">Créer la session</button>
+      <p class="hint">Vous serez l'administrateur. Les postes du réseau local verront la session automatiquement.</p>
+    </section>
+
+    <p id="homeError" class="error hidden" role="alert"></p>
+
+    <p id="appVersion" class="version"></p>
+  </main>
+
+  <!-- Session -->
+  <main id="session" class="view hidden">
+    <header class="session-head">
+      <div class="session-id">
+        <div class="status"><span id="statusDot" class="dot ok"></span><span id="statusText">Connecté</span></div>
+        <h2 id="sessionTitle"></h2>
+        <p id="sessionAddr" class="addr"></p>
+      </div>
+      <span id="roleBadge" class="badge hidden">Admin</span>
+    </header>
+
+    <section id="alertZone" class="alert-zone">
+      <button id="alertBtn" class="alert-btn">
+        <span class="alert-mark">!</span>
+        <span class="alert-label">Superviseur<br>en approche</span>
+      </button>
+      <input id="alertNote" maxlength="80" placeholder="Précision facultative : ex. couloir B" autocomplete="off">
+      <p id="alertFeedback" class="feedback" aria-live="polite"></p>
+      <div class="alert-options">
+        <span>Raccourci global <kbd id="shortcutLabel">Ctrl+Alt+A</kbd></span>
+        <label class="toggle"><input id="soundToggle" type="checkbox" checked> Son</label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-title">Membres connectés <span id="memberCount" class="count">0</span></div>
+      <ul id="memberList" class="member-list"></ul>
+    </section>
+
+    <section class="panel">
+      <div class="section-title">Historique des alertes</div>
+      <ul id="history" class="history"></ul>
+      <p id="noHistory" class="empty">Aucune alerte pour l'instant.</p>
+    </section>
+
+    <footer class="session-foot">
+      <button id="leaveBtn" class="btn ghost">Quitter la session</button>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

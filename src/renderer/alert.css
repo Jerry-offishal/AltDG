@@ -1,0 +1,59 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font: 14px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+}
+
+.card {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px 18px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  cursor: pointer;
+  overflow: hidden;
+  animation: enter .25s ease-out;
+}
+.card.pulse { animation: enter .25s ease-out, pulse .6s ease-in-out 3 .25s; }
+
+@keyframes enter { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pulse { 50% { filter: brightness(1.25); } }
+
+.mark {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #b91c1c;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.text { min-width: 0; }
+.title { font-size: 18px; font-weight: 750; letter-spacing: -0.01em; }
+.note { font-size: 14px; font-weight: 600; color: #fee2e2; overflow-wrap: anywhere; }
+.note:empty { display: none; }
+.meta { font-size: 12px; color: #fecaca; margin-top: 2px; }
+
+.bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: rgba(255, 255, 255, .7);
+  transform-origin: left;
+}
+.bar.run { animation: countdown 10s linear forwards; }
+@keyframes countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
