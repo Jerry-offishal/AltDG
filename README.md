@@ -1,68 +1,57 @@
 # AltDG — Alerte superviseur
 
+AltDG prévient discrètement toute votre équipe quand un superviseur arrive. Un clic, et tous les collègues connectés reçoivent l'alerte sur leur écran.
 
-Application de bureau (Electron) pour réseau local. Un administrateur crée une session, les membres la rejoignent, et n'importe quel membre peut envoyer une alerte « Superviseur en approche » à tous les autres.
+## Installation
 
-## Utilisation
+1. Téléchargez la dernière version sur la page [**Releases**](https://github.com/Jerry-offishal/AltDG/releases/latest) (fichier `AltDG-Setup-….exe`).
+2. Lancez le fichier et suivez l'installation.
+3. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
 
-1. **Admin** : onglet *Créer une session* → nom de session, code d'accès facultatif → *Créer la session*.
-2. **Membres** : la session apparaît automatiquement dans *Rejoindre* (même réseau local). Sinon, utiliser *Connexion manuelle* avec l'adresse IP affichée chez l'admin (port 47800 par défaut).
-3. **Alerte** : gros bouton rouge, ou raccourci global **Ctrl+Alt+A** depuis n'importe quelle application. Une précision facultative peut être ajoutée (ex. « couloir B »).
-4. Chez les autres membres, un bandeau rouge s'affiche 10 s au premier plan, en haut à droite, avec un carillon (désactivable via *Son*).
+Ensuite, l'app se met à jour toute seule.
 
-En session, fermer la fenêtre la réduit dans la zone de notification : les alertes continuent d'arriver. Pour quitter : clic droit sur l'icône → *Quitter*.
+## Démarrer
 
-L'admin voit les membres connectés et peut les retirer. Fermer la session déconnecte tout le monde. Si la connexion tombe, l'app se reconnecte seule (environ 30 s d'essais).
+Tout le monde doit être sur le **même réseau** (le même Wi-Fi ou le même réseau de bureau).
 
-## Réseau
+### Créer une session (une personne de l'équipe)
 
-- L'app de l'admin héberge la session : elle doit rester ouverte.
-- Ports : **47800/TCP** (session, ou le suivant libre) et **47801/UDP** (découverte automatique).
-- Au premier lancement d'une session, Windows demande l'autorisation du pare-feu : cocher *Réseaux privés*.
-- Une alerte par personne toutes les 5 s au maximum.
+1. Indiquez votre nom.
+2. Ouvrez l'onglet **Créer une session**, donnez-lui un nom et, si vous le souhaitez, un code d'accès.
+3. Cliquez sur **Créer la session**.
+4. Si Windows demande l'autorisation du pare-feu, cochez **Réseaux privés** et validez.
 
-## Mises à jour
+Vous êtes l'administrateur. **Gardez AltDG ouvert** : si vous le quittez, la session se ferme pour tout le monde.
 
-L'app installée vérifie GitHub Releases 10 s après son démarrage, puis toutes les 4 heures. Quand une nouvelle version existe, elle la télécharge en arrière-plan. Un bandeau « Redémarrer » apparaît alors, et la mise à jour s'installe toute seule à la prochaine fermeture si personne ne clique.
+### Rejoindre une session
 
-### Mise en place (une seule fois)
+1. Indiquez votre nom.
+2. Dans l'onglet **Rejoindre**, la session de votre équipe apparaît toute seule. Saisissez le code si on vous en a donné un, puis cliquez sur **Rejoindre**.
 
-1. Créer un dépôt **public** sur GitHub (ex. `altdg`), sans rien dedans.
-2. Dans [package.json](package.json), `build.publish` : remplacer `owner` par votre identifiant GitHub (et `repo` si le dépôt porte un autre nom).
-3. Créer un jeton : GitHub → *Settings* → *Developer settings* → *Fine-grained tokens* → accès au seul dépôt `altdg`, permission **Contents : Read and write**.
+Elle n'apparaît pas ? Ouvrez **Connexion manuelle par adresse IP** et saisissez l'adresse affichée sous le nom de la session, chez l'administrateur.
 
-### Publier une version
+## Donner l'alerte
 
-```powershell
-# 1. augmenter "version" dans package.json (ex. 1.1.0 -> 1.2.0)
-# 2. puis :
-$env:GH_TOKEN = "votre_jeton"
-npm run release
-```
+- Cliquez sur le **gros bouton rouge**,
+- ou appuyez sur **Ctrl + Alt + A**, depuis n'importe quelle application, même si AltDG est caché.
 
-Le script vérifie le compte, le jeton, que le dépôt est public et que la version n'est pas déjà publiée. Il compile ensuite l'installeur et le publie.
+Vous pouvez ajouter une précision avant d'envoyer, par exemple « couloir B ».
 
-### Compatibilité entre versions
+Chez vos collègues, un bandeau rouge apparaît en haut à droite de l'écran pendant 10 secondes, avec un petit carillon. Cliquez sur le bandeau pour le fermer.
 
-Pendant une transition, des versions différentes se retrouvent dans la même session. On peut **ajouter** des types de messages, puisque les anciennes versions ignorent ceux qu'elles ne connaissent pas. En revanche, il ne faut pas modifier ni supprimer les messages `join`, `welcome`, `members`, `alert`, `alert-ack`, `alert-rejected` et `ended`, ni leurs champs.
+## Bon à savoir
 
-## Développement
+- **Fermer la fenêtre ne quitte pas l'app** : AltDG reste près de l'horloge Windows et vous continuez à recevoir les alertes. Pour quitter vraiment, faites un clic droit sur l'icône rouge, puis **Quitter**.
+- **Couper le son** : décochez **Son**, sous le bouton d'alerte.
+- **Mises à jour** : quand une nouvelle version est prête, un bandeau vous propose de **Redémarrer**. Sinon, elle s'installe à la prochaine fermeture d'AltDG.
+- **Coupure réseau** : AltDG se reconnecte tout seul.
+- **Administrateur** : vous voyez qui est connecté et pouvez retirer quelqu'un avec **Retirer**.
 
-```bash
-npm install
-npm start              # lancer l'app
-npm run start:multi    # autoriser plusieurs instances sur un même poste (tests)
-npm test               # test du protocole (serveur + clients)
-npm run dist           # installeur Windows dans dist/ (sans publier)
-npm run release        # compiler et publier sur GitHub Releases
-```
+## Un problème ?
 
-| Fichier | Rôle |
+| Problème | Solution |
 |---|---|
-| `src/main.js` | Processus principal : fenêtres, zone de notification, raccourci, IPC |
-| `src/server.js` | Serveur de session WebSocket (hébergé chez l'admin) |
-| `src/client.js` | Client de session avec reconnexion automatique |
-| `src/discovery.js` | Annonce et découverte des sessions en UDP |
-| `src/updater.js` | Mises à jour automatiques (GitHub Releases) |
-| `scripts/release.js` | Vérifications puis publication d'une version |
-| `src/renderer/` | Interface (accueil, session, bandeau d'alerte) |
+| La session n'apparaît pas | Vérifiez que vous êtes sur le même réseau que l'administrateur, ou utilisez la connexion manuelle. |
+| « Aucune session trouvée à cette adresse » | L'administrateur a peut-être fermé AltDG, ou son pare-feu bloque l'app : il doit autoriser AltDG sur les **réseaux privés**. |
+| « Code d'accès incorrect » | Demandez le code à l'administrateur. |
+| Le raccourci Ctrl + Alt + A est barré | Une autre application l'utilise déjà : utilisez le bouton rouge. |
