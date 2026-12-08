@@ -10,7 +10,7 @@
     "test": "node scripts/test-session.js",
     "icon": "node scripts/make-icon.js",
     "dist": "electron-builder --win --publish never",
-    "dist:linux": "node scripts/linux.js",
+    "dist:linux": "electron-builder --linux --publish never",
     "release": "node scripts/release.js"
   },
   "keywords": [],
@@ -52,7 +52,7 @@
       "provider": "github",
       "owner": "Jerry-offishal",
       "repo": "AltDG",
-      "releaseType": "release"
+      "releaseType": "draft"
     }
   }
 }
