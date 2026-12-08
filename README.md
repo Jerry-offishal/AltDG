@@ -1,5 +1,6 @@
 # AltDG — Alerte superviseur
 
+
 Application de bureau (Electron) pour réseau local. Un administrateur crée une session, les membres la rejoignent, et n'importe quel membre peut envoyer une alerte « Superviseur en approche » à tous les autres.
 
 ## Utilisation

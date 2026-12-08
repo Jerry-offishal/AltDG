@@ -42,8 +42,8 @@
     },
     "publish": {
       "provider": "github",
-      "owner": "VOTRE-COMPTE-GITHUB",
-      "repo": "altdg",
+      "owner": "Jerry-offishal",
+      "repo": "AltDG",
       "releaseType": "release"
     }
   }
